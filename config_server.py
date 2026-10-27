@@ -1,11 +1,13 @@
 import os
 from pathlib import Path
+from core.paths import get_paths
 
 # 版本信息
 __version__ = '2.6'
 
 # 项目根目录
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_PATHS = get_paths(legacy_root=Path(BASE_DIR))
 
 
 # 服务端配置
@@ -20,7 +22,7 @@ class ServerConfig:
     format_spell = True
 
     enable_tray = True        # 是否启用托盘图标功能
-    hotwords_path = Path(BASE_DIR) / 'hot-server.txt' # 全局热词配置文件路径
+    hotwords_path = APP_PATHS.user_data_dir / 'hot-server.txt' # 全局热词配置文件路径
 
     # 日志配置
     log_level = 'INFO'         # 日志级别：'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'
@@ -49,7 +51,7 @@ class ModelPaths:
     """模型文件路径配置"""
 
     # 基础目录
-    model_dir = Path(BASE_DIR) / 'models'
+    model_dir = APP_PATHS.models_dir
 
     # Paraformer 模型路径
     paraformer_dir = model_dir / 'Paraformer' / "speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-common-vocab8404-onnx"
@@ -72,7 +74,7 @@ class ModelPaths:
     fun_asr_nano_gguf_ctc = fun_asr_nano_gguf_dir / 'Fun-ASR-Nano-CTC.fp16.onnx'
     fun_asr_nano_gguf_llm_decode = fun_asr_nano_gguf_dir / 'Fun-ASR-Nano-Decoder.q5_k.gguf'
     fun_asr_nano_gguf_token = fun_asr_nano_gguf_dir / 'tokens.txt'
-    fun_asr_nano_gguf_hotwords = Path(BASE_DIR) / 'hot-server.txt'
+    fun_asr_nano_gguf_hotwords = APP_PATHS.user_data_dir / 'hot-server.txt'
 
     # Qwen3-ASR 模型路径，自带标点
     qwen3_asr_gguf_dir = model_dir / 'Qwen3-ASR' / 'Qwen3-ASR-1.7B'

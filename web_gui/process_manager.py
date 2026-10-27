@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-LOG_DIR = BASE_DIR / 'logs'
+from core.paths import get_paths
+
+LOG_DIR = get_paths(legacy_root=BASE_DIR).logs_dir
 SERVER_PID_FILE = LOG_DIR / 'control_center_server.pid'
 CLIENT_PID_FILE = LOG_DIR / 'control_center_client.pid'
 GUI_PID_FILE = LOG_DIR / 'control_center_gui.pid'

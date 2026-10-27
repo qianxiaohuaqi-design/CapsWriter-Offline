@@ -18,8 +18,11 @@ from pathlib import Path
 
 # 配置判断
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
-CONFIG_PILL_PATH = BASE_DIR / 'config_pill.py'
-CONFIG_CLIENT_PATH = BASE_DIR / 'config_client.py'
+from core.paths import get_paths
+
+_DATA_DIR = get_paths(legacy_root=BASE_DIR).user_data_dir
+CONFIG_PILL_PATH = _DATA_DIR / 'config_pill.py'
+CONFIG_CLIENT_PATH = _DATA_DIR / 'config_client.py'
 TRANSPARENT_COLOR = '#ff00ff'
 ORANGE = '#f97316'
 AMBER = '#f59e0b'

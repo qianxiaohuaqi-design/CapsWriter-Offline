@@ -6,8 +6,11 @@ from __future__ import annotations
 from pathlib import Path
 import shutil
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-OUTPUT_DIR = BASE_DIR / 'web_gui' / 'outputs'
+from core.paths import get_paths
+
+APP_PATHS = get_paths(legacy_root=Path(__file__).resolve().parent.parent)
+BASE_DIR = APP_PATHS.user_data_dir
+OUTPUT_DIR = APP_PATHS.transcription_dir
 
 
 def list_transcription_history(limit: int = 30) -> list[dict]:

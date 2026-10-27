@@ -1,8 +1,65 @@
 # 更新日志
 
+## 2026-10-27 M1-A 基础架构与当前交接
+
+本节是当前交接；以下 2026-10-25 与版本日志保留为历史记录。状态：客户端实现与限定自测完成，用户待验收。日期为 Asia/Shanghai。
+
+### 用户已确认的范围与产品规则
+
+- 项目进入产品化升级；本轮仅实施统一路径、模型元数据、安装状态及现有调用方适配。Windows 首发，正式安装版不预装模型，首期 SenseVoice 优先。首次安装成功自动启用、后续模型确认切换，以及单任务下载队列/续传/校验/失败恢复/旧模型保护属于后续流程，本轮未实施。
+- 保留 Python 配置、旧模型目录和原有数据；不引入新依赖、不改变推理算法或第三方引擎，不推送、上传或部署，不重启业务服务。
+- 网页端待讨论建议与已确认规则分开：M1-B/M1-C 的建议见下方接口，不表示实施授权。
+
+### 实现、影响范围与接口
+
+| 文件 | 本轮改动及原因 |
+| --- | --- |
+| `core/paths.py` | 新增 `AppPaths`、`Layout`、`resolve_paths()`、`get_paths()`；统一资源、用户数据、模型、下载缓存、日志、历史、私有配置、转写及备份路径；解析不创建目录、不迁移数据 |
+| `config_server.py` | `ModelPaths.model_dir` 和服务端热词路径接统一路径，保留现有各模型文件名、嵌套结构与 Python 参数配置 |
+| `run_app.py`、`web_gui/process_manager.py`、`core/logger.py` | 日志和 PID 目录接统一接口；不改变启动、退出或端口探测策略 |
+| `web_gui/config_manager.py`、`web_gui/private_config.py` | 用户配置、私有配置和备份/导出目录接统一路径；保留 AST 读写与原有备份机制 |
+| `core/client/output/input_history.py`、`web_gui/transcription_service.py`、`web_gui/transcription_history.py`、`core/ui/modern_overlay/pill_overlay.py` | 历史、转写和浮层配置路径接接口；默认源码/便携地址不变 |
+| `core/models/__init__.py`、`catalog.py`、`status.py` | 四类 ASR 元数据、Qwen 旧版/Q4/Q5 独立身份、文件状态检查及旧调用兼容适配器；无下载、引擎初始化或状态标记写入 |
+| `core/server/worker/check_model.py` | 使用 `inspect_engine()`；旧模型待验证时允许原流程继续并警告；缺失、部分或损坏时保留原退出/等待策略 |
+| `web_gui/app.py` | 复用统一文件列表与状态；明确显示待验证/损坏等状态，保存前重新检查文件；模型目录、日志、热词、备份等入口引用统一路径，资源仍从代码目录读取；无新增页面 |
+| `tests/test_model_foundation.py` | 路径、状态、配置模块接线、GUI/服务端适配和本机旧模型只读识别测试 |
+| `AGENTS.md` | 当前交接指向本节，状态更新为已确认的产品化 M1-A 范围 |
+
+接口约定：
+
+- 默认源码模式不变；冻结程序默认仍为便携模式。`legacy_root` 保留各原调用方的目录根，包括原有 `internal/` 布局，不擅自修复或搬迁其数据。
+- 仅显式 `CAPSWRITER_LAYOUT=installed` 启用安装布局，默认用户根为 `%LOCALAPPDATA%/CapsWriter`；隔离验证可用 `CAPSWRITER_DATA_DIR` 指定绝对路径。`resolve_paths(model_root=...)` 支持显式模型根，未自动写入用户配置。资源和数据根独立，无可用安装根时明确报错，不回退写入程序目录。
+- `ModelSpec` 包括模型/引擎 ID、变体、版本、目录、文件、语言、后端、能力、来源、包大小/哈希、许可及布局/软件版本兼容字段。未知版本、许可、解压后单文件哈希保留 `None`；没有据当前用户文件推断可信哈希。
+- SenseVoice ZIP 的来源、433798984 字节和 SHA-256 `3948b5761f12db1c01d7a7e596294b43b0316aa5c7a8df77981e78573997dcbb` 于本轮从[上游 Release API](https://api.github.com/repos/HaujetZhao/CapsWriter-Offline/releases/tags/models)核对，仅为包元数据；未下载包、验证内部结构或许可。其他模型未知的资产字段未编造。
+- `inspect_model(spec, models_root, verify_hashes=False, ...)` 为只读检查；`inspect_engine(engine_id, ModelPaths)` 保留用户原有逐文件配置路径。目录穿越、越界目录链接、零字节、非普通文件、已知大小/哈希不符及读取错误有明确失败结果。
+- 状态为 `not_installed`、`partial`、`pending_verification`、`verified`、`corrupt_or_incompatible`。只有实际读取并匹配所有可信单文件哈希才能 verified；压缩包哈希或所有文件存在都不够。没有写入或信任持久化“已验证”标记。
+- `legacy_usable` 仅表示待验证/已验证文件可进入旧加载流程，不保证推理可用。GUI 兼容字段 `installed` 沿用这个含义，完整性必须看 `integrity_verified`。Qwen 旧目录不猜 Q4/Q5，特定变体通过 `variant_identified` 区分是否确认；本轮不实现多变体共存。
+- `RuntimeState` 单独定义 stopped/loading/ready/failed，未由文件状态或端口推导。现有诊断区端口即模型就绪的问题仍待后续真实运行状态接线，本轮没有假装修复。
+- 复用选择：沿用现有 Python 配置与标准库 pathlib/dataclasses/hashlib，新增窄接口；不引入目录管理库、下载 SDK 或新的完整框架。NiceGUI 测试启动参数已查询 Context7，并核对本机 3.15.0；未升级依赖。
+
+### 本轮验证证据
+
+基点 `master / d122f8454ad7ddfb96590b521e9b15e31fead45e`，初始暂存区为空。本轮交付版本通过 `git log -1 --oneline -- core/paths.py` 定位；仅本轮明确文件独立本地提交。
+
+- `python -B -m unittest tests.test_model_foundation -v`：30/30 通过。覆盖三布局、中文路径、解析不落盘、空/部分/零字节/非文件、真实散列匹配/篡改、未知散列、布局/软件不兼容、目录越界、Qwen 变体不误认，以及真实配置模块在临时安装根的路径一致性。权限拒绝用 mock 注入，不声称做过 Windows ACL 集成测试。
+- 本机现存 SenseVoice、Qwen 路径均可只读识别，状态为待验证，未加载引擎、未散列多 GB 真实权重、未变更文件。该可选本机检查在无本地权重的机器允许跳过，临时文件测试不依赖真实模型。
+- `python -B -m tests.e2e.test_runner --json-report .agentspec/backups/20261027-m1a/e2e-report.json`：本轮 118/118 通过，退出码 0，约 59.42 秒；范围仍为原有模拟 LLM/配置等分层测试，不替代 ASR 实测。
+- 隔离真实浏览器：`python -B .agentspec/backups/20261027-m1a/browser_probe.py` 最终退出码 0。临时安装根、模拟非空模型文件、独立 GUI 测试进程及本机 Chrome/CDP；验证实际浏览器事件发送（8 帧）、Python 配置保存、刷新重读、待验证文案，以及页面打开后损坏模拟权重会阻止保存且不覆盖旧配置。测试 GUI/浏览器已退出，未启动 ASR、未操作现有服务。
+- 浏览器探针初次出现切页超时、第二次出现 DOM 尚未建立的读取竞态；修正探针滚动定位与等待后通过。Python/Node Playwright 在本机不可用，未安装，使用已有 Chrome 与 websockets；没有将早期失败算作通过。
+- 本轮内存 AST 检查覆盖根 Python 入口、core、web_gui 和新增测试共 306 个文件，无语法错误；`git diff --check` 通过，当前入口/交接的 5 处本地文件链接有效。静态检查及原有改动保护核对见本机证据目录 `.agentspec/backups/20261027-m1a/`；测试报告、截图、原始改动指纹及本轮修改前源码备份仅留本机，不入 Git。
+
+### 兼容限制、验收与下一步
+
+- 本轮保证默认源码/便携路径不迁移；正式安装仅完成路径接口、相关存储接线及隔离 GUI 验证。安装器、初始用户 Python 配置供应、运行时导入用户配置的启动引导和升级迁移尚未实现，不应对日常运行环境设置 installed 模式来代替正式安装。
+- 录音/日记写入仍沿用原有相对工作目录策略；完整安装版需要后续统一其运行工作目录/写入根。本轮未改变这些业务数据写入行为。原 Full 包目录拍平、旧 ZIP 排除嵌套模型、发布许可处理等 M0 问题也未在本轮修改。
+- 原有 11 项改动（`.gitignore`、README、两个工具脚本删除、未跟踪 build.spec/开发指南/五个测试）逐项核对状态与 SHA-256，保持原样，不暂存、不混入提交。没有移动、重命名或删除真实权重，没有写入原有热词、API Key、历史或备份。
+- 验收方法：先运行上述 unittest；查看本机 browser-report.json 与截图，确认保存/刷新/失败分支证据。后续用户自行打开现有控制中心“语音识别与硬件”时，旧模型应显示“待验证（旧模型兼容）”且仍可选择；本轮不代用户启动或重启业务，也不代用户确认验收。
+- M1-B 建议复用 `AppPaths.download_cache_dir/models_dir`、目录清单和 `inspect_model()`，实现单任务下载、续传、可信校验、临时区提交与旧模型保护。安装激活策略与变体确认由后续流程负责，本轮未实现自动启用。
+- M1-C 建议基于既有接口接首次向导/实际运行就绪状态，并完成安装包、配置初始化、许可与升级验证；硬件推荐需单独确认范围。本轮没有提前实施这些模块。
+
 ## 2026-10-25 本地恢复与当前交接
 
-本节是当前交接和本轮开发记录。下方 v2.6 及更早条目为历史版本说明；用户文档不是待办或实施授权。日期均为 Asia/Shanghai。
+本节为 2026-10-25 历史恢复快照，当前状态以上方 M1-A 交接为准。下方 v2.6 及更早条目为历史版本说明；用户文档不是待办或实施授权。日期均为 Asia/Shanghai。
 
 ### 当前范围与阶段
 

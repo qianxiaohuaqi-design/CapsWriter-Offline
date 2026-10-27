@@ -6,8 +6,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-PRIVATE_CONFIG_PATH = BASE_DIR / 'web_gui' / 'private_config.json'
+from core.paths import get_paths
+
+APP_PATHS = get_paths(legacy_root=Path(__file__).resolve().parent.parent)
+BASE_DIR = APP_PATHS.user_data_dir
+PRIVATE_CONFIG_PATH = APP_PATHS.private_config_file
 
 
 def load_private_config() -> dict:

@@ -25,7 +25,10 @@ from web_gui.private_config import (
     set_llm_role_api_key,
 )
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import get_paths
+
+APP_PATHS = get_paths(legacy_root=Path(__file__).resolve().parent.parent)
+BASE_DIR = APP_PATHS.user_data_dir
 CONFIG_CLIENT_PATH = BASE_DIR / 'config_client.py'
 CONFIG_SERVER_PATH = BASE_DIR / 'config_server.py'
 LLM_DEFAULT_PATH = BASE_DIR / 'LLM' / 'default.py'

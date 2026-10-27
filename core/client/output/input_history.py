@@ -18,9 +18,12 @@ from uuid import uuid4
 from . import logger
 from config_client import ClientConfig as Config
 
-BASE_DIR = Path(__file__).resolve().parents[3]
-HISTORY_PATH = BASE_DIR / 'web_gui' / 'input_history.jsonl'
-CLEAR_MARKER_PATH = BASE_DIR / 'web_gui' / 'input_history_cleared_at.txt'
+from core.paths import get_paths
+
+APP_PATHS = get_paths(legacy_root=Path(__file__).resolve().parents[3])
+BASE_DIR = APP_PATHS.user_data_dir
+HISTORY_PATH = APP_PATHS.history_file
+CLEAR_MARKER_PATH = APP_PATHS.history_clear_marker
 DEFAULT_MAX_ITEMS = 200
 DIARY_RE = re.compile(r'^\[(?P<time>\d{2}:\d{2}:\d{2})\]\((?P<audio>.*)\)\s+(?P<text>.+)$')
 

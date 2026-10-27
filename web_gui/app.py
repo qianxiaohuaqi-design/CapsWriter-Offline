@@ -27,6 +27,8 @@ from pathlib import Path
 # 添加项目根目录到 Python 路径
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
+from core.paths import get_paths
+APP_PATHS = get_paths(legacy_root=BASE_DIR)
 
 from nicegui import ui, app, run
 from web_gui.ai_panel import render_ai_panel
@@ -620,6 +622,14 @@ MODEL_LABELS = {
     'qwen_asr': 'Qwen3-ASR GGUF',
 }
 
+MODEL_INSTALL_LABELS = {
+    'not_installed': '未安装',
+    'partial': '部分安装',
+    'pending_verification': '待验证（旧模型兼容）',
+    'verified': '已验证安装',
+    'corrupt_or_incompatible': '损坏或不兼容',
+}
+
 MODEL_ALIASES = {
     'fun_asr_nano_gguf': 'fun_asr_nano',
     'qwen3_asr_gguf': 'qwen_asr',
@@ -704,29 +714,13 @@ def normalize_language_code(language: str | None) -> str:
 
 
 def model_required_files() -> dict[str, list[Path]]:
-    return {
-        'sensevoice': [ModelPaths.sensevoice_encoder, ModelPaths.sensevoice_decoder, ModelPaths.sensevoice_tokenizer],
-        'paraformer': [ModelPaths.paraformer_model, ModelPaths.paraformer_tokens],
-        'fun_asr_nano': [
-            ModelPaths.fun_asr_nano_gguf_encoder_adaptor,
-            ModelPaths.fun_asr_nano_gguf_ctc,
-            ModelPaths.fun_asr_nano_gguf_llm_decode,
-            ModelPaths.fun_asr_nano_gguf_token,
-        ],
-        'qwen_asr': [
-            ModelPaths.qwen3_asr_gguf_encoder_frontend,
-            ModelPaths.qwen3_asr_gguf_encoder_backend,
-            ModelPaths.qwen3_asr_gguf_llm_decode,
-        ],
-    }
+    from core.models.status import required_engine_files
+    return required_engine_files(ModelPaths)
 
 
 def model_install_status() -> dict[str, dict]:
-    status = {}
-    for model_type, files in model_required_files().items():
-        missing = [path for path in files if not path.exists()]
-        status[model_type] = {'installed': not missing, 'missing': missing}
-    return status
+    from core.models.status import engine_install_statuses
+    return engine_install_statuses(ModelPaths)
 
 
 def language_options() -> dict[str, str]:
@@ -765,12 +759,12 @@ def reveal_in_explorer(path: Path) -> None:
 
 def current_recording_assets_dir() -> Path:
     now = time.localtime()
-    return BASE_DIR / time.strftime('%Y', now) / time.strftime('%m', now) / 'assets'
+    return APP_PATHS.user_data_dir / time.strftime('%Y', now) / time.strftime('%m', now) / 'assets'
 
 
 def recording_root_dir() -> Path:
     now = time.localtime()
-    return BASE_DIR / time.strftime('%Y', now)
+    return APP_PATHS.user_data_dir / time.strftime('%Y', now)
 
 
 def recording_audio_files() -> list[Path]:
@@ -796,7 +790,7 @@ def diary_files() -> list[Path]:
 
 
 def log_files() -> list[Path]:
-    logs_dir = BASE_DIR / 'logs'
+    logs_dir = APP_PATHS.logs_dir
     return [path for path in logs_dir.glob('*.log') if path.is_file()] if logs_dir.exists() else []
 
 
@@ -874,7 +868,7 @@ def open_transcription_output_dir() -> None:
 
 
 def open_logs_dir() -> None:
-    logs_dir = BASE_DIR / 'logs'
+    logs_dir = APP_PATHS.logs_dir
     logs_dir.mkdir(exist_ok=True)
     open_path_foreground(logs_dir)
     ui.notify(f'已打开日志目录：{logs_dir}', type='positive')
@@ -1821,8 +1815,8 @@ def main_page():
                             ui.label('热词与替换规则').classes('text-2xl font-bold text-slate-900 dark:text-white')
                             ui.label('管理音素热词替换表与正则表达式修正逻辑。').classes('text-sm text-slate-500 dark:text-slate-400')
 
-                        hot_path = BASE_DIR / 'hot.txt'
-                        hot_rule_path = BASE_DIR / 'hot-rule.txt'
+                        hot_path = APP_PATHS.user_data_dir / 'hot.txt'
+                        hot_rule_path = APP_PATHS.user_data_dir / 'hot-rule.txt'
                         hot_txt_content = hot_path.read_text(encoding='utf-8') if hot_path.exists() else ''
                         hot_rule_content = hot_rule_path.read_text(encoding='utf-8') if hot_rule_path.exists() else ''
 
@@ -1936,12 +1930,12 @@ def main_page():
                         current_model_type = normalize_model_type(cfg.get('model_type', 'sensevoice'))
                         install_status = model_install_status()
                         installed_model_options = {
-                            key: f'{MODEL_LABELS[key]}（已安装）'
+                            key: f'{MODEL_LABELS[key]}（{MODEL_INSTALL_LABELS[status["state"]]}）'
                             for key, status in install_status.items()
                             if status['installed']
                         }
                         missing_model_options = {
-                            key: f'{MODEL_LABELS[key]}（缺少模型文件）'
+                            key: f'{MODEL_LABELS[key]}（{MODEL_INSTALL_LABELS[status["state"]]}）'
                             for key, status in install_status.items()
                             if not status['installed']
                         }
@@ -1979,7 +1973,7 @@ def main_page():
                                         ui.label('下载后解压到本程序的 models 目录，再回到这里确认模型状态。').classes('text-sm text-slate-500')
 
                                     with ui.row().classes('items-center justify-end gap-2 w-full'):
-                                        ui.button('打开模型目录', icon='folder_open', on_click=lambda: open_path_foreground(BASE_DIR / 'models')).props('outline color=amber-8').classes('bg-white h-10 px-4 rounded-lg')
+                                        ui.button('打开模型目录', icon='folder_open', on_click=lambda: open_path_foreground(ModelPaths.model_dir)).props('outline color=amber-8').classes('bg-white h-10 px-4 rounded-lg')
                             dialog.open()
 
                         if not current_model_status['installed']:
@@ -2004,7 +1998,7 @@ def main_page():
                                         ui.icon('graphic_eq', size='md').classes('text-amber-600 dark:text-emerald-400')
                                         ui.label('识别模型').classes('font-bold text-slate-900 dark:text-white text-base')
                                     ui.button(icon='help_outline', on_click=open_model_setup_dialog).props('flat round color=amber-8').classes('shrink-0')
-                                ui.label('只把本机已部署完整文件的模型放进可选列表，避免保存后服务端启动失败。').classes('text-xs text-slate-500 dark:text-slate-400')
+                                ui.label('旧模型文件齐全时仍可选择；完整性待验证不代表已校验或已加载。').classes('text-xs text-slate-500 dark:text-slate-400')
                                 model_select = ui.select(
                                     options=model_options,
                                     value=current_model_type,
@@ -2027,7 +2021,7 @@ def main_page():
                                     for model_type, status in install_status.items():
                                         icon = 'check_circle' if status['installed'] else 'error_outline'
                                         color = 'text-emerald-600' if status['installed'] else 'text-slate-400'
-                                        text = '已安装' if status['installed'] else f'缺少 {len(status["missing"])} 个文件'
+                                        text = MODEL_INSTALL_LABELS[status['state']]
                                         with ui.row().classes('items-center gap-2'):
                                             ui.icon(icon, size='xs').classes(color)
                                             ui.label(f'{MODEL_LABELS[model_type]}：{text}').classes('text-xs text-slate-500 dark:text-slate-400')
@@ -2102,7 +2096,7 @@ def main_page():
 
                         def save_model_selection():
                             selected_model = normalize_model_type(model_select.value)
-                            selected_status = install_status.get(selected_model, {'installed': False})
+                            selected_status = model_install_status().get(selected_model, {'installed': False})
                             if not selected_status['installed']:
                                 ui.notify('该模型文件未安装完整，已阻止保存。请先把模型放入 models 目录。', type='negative')
                                 return
@@ -2215,7 +2209,7 @@ def main_page():
                         ui.label('本地自动备份与恢复').classes('text-xs font-bold text-slate-400 uppercase tracking-wider mt-2')
                         with ui.card().classes('bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 p-6 rounded-xl gap-4 w-full shadow-none'):
                             backup_box = ui.column().classes('gap-2 w-full')
-                            backup_dir = BASE_DIR / 'web_gui' / 'config_backups'
+                            backup_dir = APP_PATHS.config_backups_dir
 
                             def config_backup_files() -> list[Path]:
                                 return [path for path in backup_dir.glob('*.bak') if path.is_file()] if backup_dir.exists() else []
@@ -2801,7 +2795,7 @@ def main_page():
                         latest_error_box = ui.column().classes('gap-2 w-full')
 
                         def log_path(name: str) -> Path:
-                            return BASE_DIR / 'logs' / name
+                            return APP_PATHS.logs_dir / name
 
                         def log_size_text(name: str) -> str:
                             path = log_path(name)

@@ -34,7 +34,9 @@ if sys.platform == 'win32':
         except Exception:
             pass
 
-LOG_DIR = BASE_DIR / "logs"
+from core.paths import get_paths
+
+LOG_DIR = get_paths(legacy_root=BASE_DIR).logs_dir
 CONTROL_PID_FILE = LOG_DIR / "control_center.pid"
 CLIENT_PID_FILE = process_manager.CLIENT_PID_FILE
 
