@@ -257,6 +257,10 @@ def main():
     print(" [CapsWriter 智能控制中心] 正在初始化原生桌面客户端...")
     print("=" * 60)
 
+    # 先启动桌面窗口进程，让界面加载和 ASR 冷启动并行。
+    _launch_gui()
+    print(f"[Launcher] 已启动控制中心进程，耗时: {time.perf_counter() - t_bootstrap_start:.3f}s")
+
     # 1. 后台静默启动 ASR 服务端 (无黑框)，端口已占用则复用已有服务
     t_srv_start = time.perf_counter()
     if process_manager.is_port_open('127.0.0.1', 6016):
@@ -279,12 +283,9 @@ def main():
         ok, message = process_manager.launch_client()
         print(f"[2/2] {message} ({time.perf_counter() - t_cli_start:.3f}s)")
 
-    # 3. 启动 100% 原生桌面客户端窗口
-    print("\n正在唤醒 CapsWriter 原生桌面客户端窗口...")
-    _launch_gui()
     print(f"[Launcher] 启动器就绪引导完成，耗时: {time.perf_counter() - t_bootstrap_start:.3f}s")
 
-    # 4. 启动控制中心总托盘；托盘退出才会彻底结束后台服务
+    # 3. 启动控制中心总托盘；托盘退出才会彻底结束后台服务
     try:
         from web_gui.control_tray import start_tray_in_background
 
