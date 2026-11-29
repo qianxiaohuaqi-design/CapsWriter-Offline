@@ -11,6 +11,12 @@ from web_gui import process_manager
 
 class LegacyStartupTests(unittest.TestCase):
     def test_desktop_opens_before_waiting_for_a_cold_asr_service(self):
+        self.assertEqual(self.run_launcher(model_available=True), ['desktop', 'server', 'client'])
+
+    def test_installed_app_without_model_only_starts_desktop(self):
+        self.assertEqual(self.run_launcher(model_available=False), ['desktop'])
+
+    def run_launcher(self, *, model_available):
         source = Path(__file__).resolve().parents[1] / 'run_app.py'
         spec = importlib.util.spec_from_file_location('capswriter_legacy_launcher_test', source)
         launcher = importlib.util.module_from_spec(spec)
@@ -28,13 +34,13 @@ class LegacyStartupTests(unittest.TestCase):
              patch.object(process_manager, 'is_port_open', return_value=False), \
              patch.object(process_manager, 'launch_server', side_effect=lambda: order.append('server') or (True, 'server')), \
              patch.object(process_manager, 'launch_client', side_effect=lambda: order.append('client') or (True, 'client')), \
+             patch.object(launcher, '_installed_model_available', return_value=model_available), \
              patch.object(launcher, '_launch_gui', side_effect=lambda: order.append('desktop')), \
              patch.object(launcher.time, 'sleep', side_effect=lambda _: order.append('asr wait')), \
              patch.dict(sys.modules, {'web_gui.control_tray': tray}):
             launcher.main()
 
-        self.assertEqual(order[0], 'desktop')
-        self.assertEqual([step for step in order if step != 'asr wait'], ['desktop', 'server', 'client'])
+        return [step for step in order if step != 'asr wait']
 
 
 if __name__ == '__main__':
