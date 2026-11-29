@@ -324,10 +324,11 @@ class ResultProcessor:
             paste = True
             logger.debug(f"检测到兼容性应用: {process_name}，使用粘贴模式")
 
-        # 自动回车检测
-        for app, delay in Config.enter_apps:
-            if app.lower() == process_name:
-                asyncio.create_task(_auto_enter(delay))
+        # A confirmation preview must not send keys on its own.
+        if output_destination != 'overlay_preview':
+            for app, delay in Config.enter_apps:
+                if app.lower() == process_name:
+                    asyncio.create_task(_auto_enter(delay))
 
         # LLM 处理和输出
         llm_result = None
@@ -347,7 +348,8 @@ class ResultProcessor:
         else:
             if output_destination == 'overlay_preview':
                 if not self._show_overlay_preview(text):
-                    await self.output.output(text, paste=paste)
+                    from core.client.llm.llm_output_overlay import retain_preview_failure
+                    retain_preview_failure(text)
             else:
                 await self.output.output(text, paste=paste)
             self.state.set_output_text(text)

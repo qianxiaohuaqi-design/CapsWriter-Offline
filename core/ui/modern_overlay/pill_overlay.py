@@ -242,14 +242,25 @@ class FloatingPillWindow:
 
     def show_preview(self, text, final=True, preview_config=None):
         """Show final text in a persistent editable preview overlay."""
-        self._preview_config = preview_config or None
+        if not self.root or not self.thread.is_alive() or not text:
+            return False
         if not final:
+            if not is_pill_enabled():
+                return False
             self.update_text(text, final=False, force_caption=True)
-            return
-        if not is_pill_enabled() or not self.root or not text:
-            return
+            return True
         target_hwnd = self._get_foreground_hwnd()
-        self.root.after(0, lambda: self._do_show_preview(text, target_hwnd))
+
+        def open_preview():
+            self._preview_config = preview_config or None
+            try:
+                self._do_show_preview(text, target_hwnd)
+            except Exception:
+                from core.client.llm.llm_output_overlay import retain_preview_failure
+                retain_preview_failure(text)
+
+        self.root.after(0, open_preview)
+        return True
 
     def _do_show_preview(self, text, target_hwnd=None):
         self._cancel_pending_hide_timers()

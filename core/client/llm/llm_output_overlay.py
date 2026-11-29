@@ -7,7 +7,7 @@ opening the legacy Toast window or writing into the active text field.
 
 from config_client import ClientConfig as Config
 from core.client.output.text_output import TextOutput
-from core.client.llm.llm_output_typing import output_text
+from . import logger
 from core.tools.asyncio_to_thread import to_thread
 
 
@@ -15,13 +15,21 @@ def show_overlay_preview(text: str, *, final: bool = True, preview_config: dict 
     if not text:
         return False
     try:
-        from core.ui.modern_overlay.pill_overlay import get_pill_overlay, is_pill_enabled
-        if not is_pill_enabled():
-            return False
-        get_pill_overlay().show_preview(text, final=final, preview_config=preview_config)
-        return True
+        from core.ui.modern_overlay.pill_overlay import get_pill_overlay
+        return get_pill_overlay().show_preview(text, final=final, preview_config=preview_config)
     except Exception:
         return False
+
+
+def retain_preview_failure(text: str) -> None:
+    if not text:
+        return
+    from core.client.clipboard import safe_copy
+
+    if safe_copy(text):
+        logger.warning('确认浮层不可用，结果已复制到剪贴板，可手动粘贴。')
+    else:
+        logger.warning('确认浮层和剪贴板不可用，请在输入历史中查看结果。')
 
 
 async def handle_overlay_preview_mode(handler, text: str, role_config=None, matched_hotwords=None, content=None) -> tuple:
@@ -34,7 +42,7 @@ async def handle_overlay_preview_mode(handler, text: str, role_config=None, matc
     if not role_config:
         result_text = TextOutput.strip_punc(text)
         if not show_overlay_preview(result_text):
-            await output_text(result_text, Config.paste)
+            retain_preview_failure(result_text)
         return (result_text, 0, 0.0)
 
     handler.monitor.reset()
@@ -55,12 +63,12 @@ async def handle_overlay_preview_mode(handler, text: str, role_config=None, matc
         result_text, _, fallback_reason = handle_llm_error(e, content, role_config.name if role_config else "LLM")
         result_text = TextOutput.strip_punc(result_text)
         if not show_overlay_preview(result_text, preview_config=preview_config):
-            await output_text(result_text, Config.paste)
+            retain_preview_failure(result_text)
         return (result_text, 0, 0.0, "fallback", fallback_reason)
 
     final_text = TextOutput.strip_punc(polished_text or ''.join(chunks) or content)
     if not show_overlay_preview(final_text, preview_config=preview_config):
-        await output_text(final_text, Config.paste)
+        retain_preview_failure(final_text)
     return (final_text, token_count, gen_time, "success", None)
 
 

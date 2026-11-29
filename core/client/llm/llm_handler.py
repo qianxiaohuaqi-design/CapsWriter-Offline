@@ -246,9 +246,9 @@ class LLMHandler:
         if not role_config:
             if get_live_client_config('output_destination', getattr(Config, 'output_destination', 'typing')) == 'overlay_preview':
                 result_text = TextOutput.strip_punc(text)
-                from .llm_output_overlay import show_overlay_preview
+                from .llm_output_overlay import retain_preview_failure, show_overlay_preview
                 if not show_overlay_preview(result_text):
-                    await output_text(result_text, paste)
+                    retain_preview_failure(result_text)
             else:
                 result_text = text
                 await output_text(text, paste)
