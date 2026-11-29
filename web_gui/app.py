@@ -480,6 +480,31 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
+def select_model_folder_dialog() -> str:
+    """Return the Windows folder selection, or an empty string on cancellation."""
+    script = """
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = 'Select the extracted SenseVoice model folder'
+$dialog.ShowNewFolderButton = $false
+try {
+    if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        Write-Output $dialog.SelectedPath
+    }
+} finally {
+    $dialog.Dispose()
+}
+"""
+    result = subprocess.run(
+        ['powershell', '-NoProfile', '-STA', '-Command', script],
+        capture_output=True, text=True, encoding='utf-8', creationflags=CREATE_NO_WINDOW,
+    )
+    if result.returncode:
+        raise RuntimeError('无法打开文件夹选择器，请粘贴本地路径。')
+    return result.stdout.strip()
+
+
 def _focus_window_by_title_fragments(fragments: list[str]) -> None:
     if sys.platform != 'win32':
         return
@@ -720,7 +745,9 @@ def model_required_files() -> dict[str, list[Path]]:
 
 def model_install_status() -> dict[str, dict]:
     from core.models.status import engine_install_statuses
-    return engine_install_statuses(ModelPaths)
+    saved = ConfigManager.get_sensevoice_model_directory()
+    folders = {'sensevoice': Path(saved)} if saved and Path(saved).is_absolute() else None
+    return engine_install_statuses(ModelPaths, folders=folders)
 
 
 def language_options() -> dict[str, str]:
@@ -1948,36 +1975,65 @@ def main_page():
                         current_llm_gpu_key = MODEL_LLM_GPU_CONFIG_KEYS.get(current_model_type)
                         current_model_status = install_status.get(current_model_type, {'installed': False, 'missing': []})
 
+                        missing_model_notice = None
+
                         def open_model_setup_dialog():
+                            from core.models.catalog import engine_spec
+
+                            spec = engine_spec('sensevoice')
                             with ui.dialog() as dialog:
-                                with ui.card().classes('w-[720px] max-w-[92vw] p-6 rounded-xl gap-5'):
-                                    with ui.row().classes('items-start justify-between gap-4 w-full'):
-                                        with ui.column().classes('gap-1'):
-                                            ui.label('模型配置指引').classes('text-xl font-bold text-slate-900')
-                                            ui.label('精简版需要先下载 ASR 模型；完整版通常已经内置 SenseVoice-Small。').classes('text-sm text-slate-500')
-                                        ui.button(icon='close', on_click=dialog.close).props('flat round dense')
+                                with ui.card().classes('w-[680px] max-w-[92vw] p-6 rounded-xl gap-4'):
+                                    ui.label('选择本地模型文件夹').classes('text-xl font-bold')
+                                    ui.label('下载并解压 SenseVoice Small，然后选择直接包含模型文件的文件夹。').classes('text-sm text-slate-500')
+                                    ui.link('从原项目下载 SenseVoice Small', spec.archive_url, new_tab=True)
+                                    ui.link('查看其他模型和配套文件', spec.source_page, new_tab=True).classes('text-sm')
+                                    directory = ui.input(
+                                        '模型文件夹路径',
+                                        value=ConfigManager.get_sensevoice_model_directory(),
+                                        placeholder=r'D:\Models\Sensevoice-Small-ONNX',
+                                    ).props('outlined').classes('w-full')
+                                    validation = ui.label('').classes('text-sm text-red-700 break-words')
 
-                                    with ui.card().classes('w-full p-4 rounded-lg bg-amber-50 border border-amber-200 shadow-none gap-2'):
-                                        ui.label('推荐模型').classes('font-semibold text-amber-900')
-                                        ui.label('SenseVoice-Small：推荐新用户优先使用，体积较小，日常听写延迟低。').classes('text-sm text-amber-900/80')
-                                        ui.label('FunASR-Nano / Qwen3-ASR：适合想继续尝试更高识别能力的用户，体积和配置要求更高。').classes('text-sm text-amber-900/80')
+                                    async def browse():
+                                        try:
+                                            selected = await run.io_bound(select_model_folder_dialog)
+                                        except (OSError, RuntimeError, UnicodeError):
+                                            validation.set_text('无法打开文件夹选择器，请粘贴本地路径。')
+                                            return
+                                        if selected:
+                                            directory.set_value(selected)
+                                            validation.set_text('')
 
-                                    with ui.column().classes('gap-2'):
-                                        ui.label('下载地址').classes('font-semibold text-slate-900')
-                                        ui.link(
-                                            'https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models',
-                                            'https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models',
-                                            new_tab=True,
-                                        ).classes('text-sm text-blue-600 break-all')
-                                        ui.label('这些是原项目整理的适配模型下载包，SenseVoice 本身是独立开源语音识别模型。').classes('text-sm text-slate-500')
-                                        ui.label('下载后解压到本程序的 models 目录，再回到这里确认模型状态。').classes('text-sm text-slate-500')
+                                    def save_directory():
+                                        try:
+                                            saved = ConfigManager.set_sensevoice_model_directory(directory.value or '')
+                                        except ValueError as error:
+                                            validation.set_text(str(error))
+                                            return
+                                        except (OSError, SyntaxError):
+                                            validation.set_text('无法读取或保存服务端配置，请检查配置文件和写入权限。')
+                                            return
+                                        statuses = model_install_status()
+                                        model_select.set_options({
+                                            key: f'{MODEL_LABELS[key]}（{MODEL_INSTALL_LABELS[status["state"]]}）'
+                                            for key, status in statuses.items() if status['installed'] or key == 'sensevoice'
+                                        }, value='sensevoice')
+                                        saved_directory.set_text(str(saved))
+                                        render_model_file_status.refresh()
+                                        if missing_model_notice is not None:
+                                            missing_model_notice.set_visibility(not statuses["sensevoice"]["installed"])
+                                        validation.set_text('')
+                                        dialog.close()
+                                        ui.notify('已保存 SenseVoice 模型目录。完全退出后重开 CapsWriter 即可加载。', type='positive')
 
-                                    with ui.row().classes('items-center justify-end gap-2 w-full'):
-                                        ui.button('打开模型目录', icon='folder_open', on_click=lambda: open_path_foreground(ModelPaths.model_dir)).props('outline color=amber-8').classes('bg-white h-10 px-4 rounded-lg')
+                                    with ui.row().classes('items-center justify-end w-full gap-2 flex-wrap'):
+                                        if sys.platform == 'win32':
+                                            ui.button('浏览文件夹', icon='folder_open', on_click=browse).props('outline color=amber-8')
+                                        ui.button('检查并使用', on_click=save_directory).props('color=amber-8')
                             dialog.open()
 
                         if not current_model_status['installed']:
-                            with ui.card().classes('bg-amber-50 border border-amber-200 px-6 py-5 rounded-xl gap-3 w-full shadow-none'):
+                            with ui.card().classes('bg-amber-50 border border-amber-200 px-6 py-5 rounded-xl gap-3 w-full shadow-none') as missing_model_notice:
                                 with ui.row().classes('items-start justify-between gap-4 w-full flex-wrap'):
                                     with ui.row().classes('items-start gap-3 min-w-0 flex-1'):
                                         ui.icon('warning_amber', size='md').classes('text-amber-600 mt-0.5')
@@ -1985,11 +2041,9 @@ def main_page():
                                             ui.label('当前识别模型缺少本地文件').classes('font-bold text-amber-900 text-base')
                                             ui.label(
                                                 f'已选择 {MODEL_LABELS.get(current_model_type, current_model_type)}，但模型文件未安装完整。'
-                                                '精简版不会内置 ASR 模型，请先下载模型并解压到 models 目录后再启动听写服务。'
+                                                '请先下载并解压模型，再选择本地模型文件夹。'
                                             ).classes('text-sm text-amber-900/80')
                                             ui.label('推荐新用户优先安装 SenseVoice-Small。').classes('text-xs text-amber-800/80')
-                                    with ui.row().classes('items-center gap-2 shrink-0'):
-                                        ui.button('模型配置指引', icon='help_outline', on_click=open_model_setup_dialog).props('outline color=amber-8').classes('bg-white h-10 px-4 rounded-lg')
 
                         with ui.grid(columns=2).classes('w-full gap-6'):
                             with ui.card().classes('bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 p-6 rounded-xl gap-4 shadow-none'):
@@ -1997,8 +2051,10 @@ def main_page():
                                     with ui.column().classes('gap-2'):
                                         ui.icon('graphic_eq', size='md').classes('text-amber-600 dark:text-emerald-400')
                                         ui.label('识别模型').classes('font-bold text-slate-900 dark:text-white text-base')
-                                    ui.button(icon='help_outline', on_click=open_model_setup_dialog).props('flat round color=amber-8').classes('shrink-0')
+                                    ui.button('选择本地模型文件夹', icon='folder_open', on_click=open_model_setup_dialog).props('outline color=amber-8')
                                 ui.label('旧模型文件齐全时仍可选择；完整性待验证不代表已校验或已加载。').classes('text-xs text-slate-500 dark:text-slate-400')
+                                saved_directory = ui.label(ConfigManager.get_sensevoice_model_directory()).classes(
+                                    'text-xs text-slate-500 dark:text-slate-400 break-all')
                                 model_select = ui.select(
                                     options=model_options,
                                     value=current_model_type,
@@ -2016,15 +2072,19 @@ def main_page():
                                     language_note.text = model_language_note(model_select.value)
                                     language_note.update()
 
-                                with ui.column().classes('gap-1 w-full'):
-                                    ui.label('本地模型文件状态').classes('text-xs font-semibold text-slate-500 dark:text-slate-400')
-                                    for model_type, status in install_status.items():
-                                        icon = 'check_circle' if status['installed'] else 'error_outline'
-                                        color = 'text-emerald-600' if status['installed'] else 'text-slate-400'
-                                        text = MODEL_INSTALL_LABELS[status['state']]
-                                        with ui.row().classes('items-center gap-2'):
-                                            ui.icon(icon, size='xs').classes(color)
-                                            ui.label(f'{MODEL_LABELS[model_type]}：{text}').classes('text-xs text-slate-500 dark:text-slate-400')
+                                @ui.refreshable
+                                def render_model_file_status():
+                                    with ui.column().classes('gap-1 w-full'):
+                                        ui.label('本地模型文件状态').classes('text-xs font-semibold text-slate-500 dark:text-slate-400')
+                                        for model_type, status in model_install_status().items():
+                                            icon = 'check_circle' if status['installed'] else 'error_outline'
+                                            color = 'text-emerald-600' if status['installed'] else 'text-slate-400'
+                                            text = MODEL_INSTALL_LABELS[status['state']]
+                                            with ui.row().classes('items-center gap-2'):
+                                                ui.icon(icon, size='xs').classes(color)
+                                                ui.label(f'{MODEL_LABELS[model_type]}：{text}').classes('text-xs text-slate-500 dark:text-slate-400')
+
+                                render_model_file_status()
                             with ui.card().classes('bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 p-6 rounded-xl gap-4 shadow-none'):
                                 ui.icon('text_fields', size='md').classes('text-amber-600 dark:text-emerald-400')
                                 ui.label('输出格式').classes('font-bold text-slate-900 dark:text-white text-base')
@@ -2098,7 +2158,7 @@ def main_page():
                             selected_model = normalize_model_type(model_select.value)
                             selected_status = model_install_status().get(selected_model, {'installed': False})
                             if not selected_status['installed']:
-                                ui.notify('该模型文件未安装完整，已阻止保存。请先把模型放入 models 目录。', type='negative')
+                                ui.notify('该模型文件不完整。请选择本地 SenseVoice 文件夹，或按原目录放置其他模型。', type='negative')
                                 return
                             ConfigManager.set_model_type(selected_model)
                             update_language_note()

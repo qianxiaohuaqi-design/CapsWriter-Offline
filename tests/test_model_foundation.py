@@ -267,7 +267,7 @@ class AdapterTests(unittest.TestCase):
                 for f in engine_spec(engine).files:
                     setattr(config, f.config_attribute, root / f.relative_path)
             gui = extracted_functions('web_gui/app.py', {'model_required_files', 'model_install_status'},
-                                      {'ModelPaths': config, 'Path': Path})
+                                      {'ModelPaths': config, 'Path': Path, 'ConfigManager': Mock(get_sensevoice_model_directory=lambda: '')})
             console, logger, pause = Mock(), Mock(), Mock()
             server = extracted_functions('core/server/worker/check_model.py', {'check_model'},
                 {'Config': SimpleNamespace(model_type='sensevoice'), 'ModelPaths': config,
@@ -292,6 +292,46 @@ class AdapterTests(unittest.TestCase):
                 else:
                     with self.assertRaises(SystemExit) as error: server['check_model']()
                     self.assertEqual(error.exception.code, 1)
+
+
+class LocalSenseVoiceDirectoryTests(unittest.TestCase):
+    def test_existing_folder_saves_and_selects_without_moving_files(self):
+        from unittest.mock import patch
+        from web_gui import config_manager as gui
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            models = root / '模型目录 with spaces'
+            models.mkdir()
+            config = root / 'config_server.py'
+            source = Path(__file__).resolve().parents[1] / 'config_server.py'
+            config.write_text(source.read_text(encoding='utf-8').replace(
+                "model_type = 'sensevoice'", "model_type = 'qwen_asr'"), encoding='utf-8')
+            files = ('SenseVoice-Encoder.fp16.onnx', 'SenseVoice-CTC.fp16.onnx', 'tokenizer.bpe.model')
+            for name in files:
+                (models / name).write_bytes(name.encode('ascii'))
+
+            with patch.object(gui, 'CONFIG_SERVER_PATH', config), \
+                 patch.object(gui.ConfigManager, 'get_auto_config_backup_enabled', return_value=False):
+                before = config.read_bytes()
+                with self.assertRaises(ValueError):
+                    gui.ConfigManager.set_sensevoice_model_directory(str(root))
+                self.assertEqual(config.read_bytes(), before)
+                gui.ConfigManager.set_sensevoice_model_directory(str(models))
+                self.assertEqual(gui.ConfigManager.get_sensevoice_model_directory(), str(models))
+                self.assertEqual(gui.ConfigManager.get_server_var('model_type', ''), 'sensevoice')
+                config_after_save = config.read_bytes()
+                gui.ConfigManager.set_sensevoice_model_directory(f'"{models}"')
+                self.assertEqual(config.read_bytes(), config_after_save)
+
+
+            runtime = {'__file__': str(config)}
+            exec(compile(config.read_text(encoding='utf-8'), str(config), 'exec'), runtime)
+            self.assertEqual(Path(runtime['SenseVoiceArgs'].encoder_path), models / files[0])
+            self.assertEqual(Path(runtime['SenseVoiceArgs'].decoder_path), models / files[1])
+            self.assertEqual(Path(runtime['SenseVoiceArgs'].tokenizer_path), models / files[2])
+            self.assertEqual({p.name: p.read_bytes() for p in models.iterdir()},
+                             {name: name.encode('ascii') for name in files})
 
 
 if __name__ == '__main__':

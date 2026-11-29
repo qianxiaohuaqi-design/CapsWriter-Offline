@@ -391,13 +391,21 @@ class ConfigManager:
             return False
 
         content = path.read_text(encoding='utf-8')
+        updated = ConfigManager._replace_class_assignment(content, class_name, var_name, value)
+        if updated is None:
+            return False
+        return ConfigManager.write_text_with_backup(path, updated)
+
+    @staticmethod
+    def _replace_class_assignment(content: str, class_name: str, var_name: str, value,
+                                  *, create: bool = True) -> str | None:
         tree = ast.parse(content)
         class_node = next(
             (node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name),
             None,
         )
         if class_node is None:
-            return False
+            return None
 
         assignment = next(
             (
@@ -415,15 +423,20 @@ class ConfigManager:
         value_text = repr(value)
         lines = content.splitlines(keepends=True)
         if assignment is None:
+            if not create:
+                return None
             insert_at = sum(len(line) for line in lines[:class_node.end_lineno - 1])
             content = f'{content[:insert_at]}    {var_name} = {value_text}\n{content[insert_at:]}'
         else:
-            start = sum(len(line) for line in lines[:assignment.lineno - 1]) + assignment.col_offset
-            end = sum(len(line) for line in lines[:assignment.end_lineno - 1]) + assignment.end_col_offset
+            def source_offset(line_no, byte_column):
+                line_prefix = lines[line_no - 1].encode('utf-8')[:byte_column].decode('utf-8')
+                return sum(len(line) for line in lines[:line_no - 1]) + len(line_prefix)
+
+            start = source_offset(assignment.lineno, assignment.col_offset)
+            end = source_offset(assignment.end_lineno, assignment.end_col_offset)
             content = f'{content[:start]}{var_name} = {value_text}{content[end:]}'
 
-        ConfigManager.write_text_with_backup(path, content)
-        return True
+        return content
 
     @staticmethod
     def _backup_name(path: Path, timestamp: str) -> str:
@@ -759,6 +772,41 @@ class ConfigManager:
     @staticmethod
     def set_model_type(model_type_name):
         return ConfigManager.set_server_var('model_type', model_type_name)
+
+    @staticmethod
+    def get_sensevoice_model_directory() -> str:
+        value = ConfigManager.get_server_class_var('ModelPaths', 'sensevoice_dir_override', '')
+        return value if isinstance(value, str) else ''
+
+    @staticmethod
+    def set_sensevoice_model_directory(value: str) -> Path:
+        from core.models.status import inspect_model_folder
+
+        directory = Path(value.strip().strip('"')).expanduser()
+        if not directory.is_absolute():
+            raise ValueError('请选择文件夹或输入完整的本地路径。')
+        directory = directory.resolve()
+        if not directory.is_dir():
+            raise ValueError('找不到该文件夹。请先解压模型 ZIP，再选择解压后的目录。')
+
+        status = inspect_model_folder('sensevoice', directory)
+        if status.missing:
+            missing = '、'.join(path.name for path in status.missing)
+            raise ValueError(f'所选文件夹缺少：{missing}。请选中直接包含这些文件的那一层。')
+        if not status.legacy_usable:
+            raise ValueError('模型文件为空、不可读或不兼容，请检查解压结果。')
+
+        content = CONFIG_SERVER_PATH.read_text(encoding='utf-8')
+        content = ConfigManager._replace_class_assignment(
+            content, 'ModelPaths', 'sensevoice_dir_override', str(directory), create=False)
+        if content is None:
+            raise ValueError('当前服务端配置缺少本地模型路径设置，请先更新配置模板。')
+        content = ConfigManager._replace_class_assignment(
+            content, 'ServerConfig', 'model_type', 'sensevoice', create=False)
+        if content is None:
+            raise ValueError('当前服务端配置缺少识别引擎设置。')
+        ConfigManager.write_text_with_backup(CONFIG_SERVER_PATH, content)
+        return directory
 
     # --- 客户端变量读写助手 ---
     @staticmethod

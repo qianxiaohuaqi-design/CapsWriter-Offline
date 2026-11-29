@@ -62,7 +62,10 @@ class ModelPaths:
     punc_model_dir = model_dir / 'Punct-CT-Transformer' / 'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12' / 'model.onnx'
 
     # SenseVoice 模型路径，自带标点
-    sensevoice_dir = model_dir / 'SenseVoice-Small' / 'Sensevoice-Small-ONNX'
+    sensevoice_dir_override = ''
+    sensevoice_dir = (Path(sensevoice_dir_override) if isinstance(sensevoice_dir_override, str)
+                      and Path(sensevoice_dir_override).is_absolute()
+                      else model_dir / 'SenseVoice-Small' / 'Sensevoice-Small-ONNX')
     sensevoice_encoder = sensevoice_dir / 'SenseVoice-Encoder.fp16.onnx'
     sensevoice_decoder = sensevoice_dir / 'SenseVoice-CTC.fp16.onnx'
     sensevoice_tokenizer = sensevoice_dir / 'tokenizer.bpe.model'

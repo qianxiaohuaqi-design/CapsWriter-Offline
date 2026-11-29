@@ -114,6 +114,14 @@ def inspect_model(spec: ModelSpec, models_root: Path, *, verify_hashes: bool = F
     return InstallationStatus(spec.model_id, state, tuple(missing), tuple(problems), identified)
 
 
+def inspect_model_folder(engine_id: str, folder: Path) -> InstallationStatus:
+    """Check a selected folder using the catalog's files below the model directory."""
+    spec = engine_spec(engine_id)
+    paths = {file.relative_path: folder / Path(file.relative_path).relative_to(spec.directory)
+             for file in spec.files}
+    return inspect_model(spec, folder, file_paths=paths)
+
+
 def required_engine_files(model_paths) -> dict[str, list[Path]]:
     return {engine: [Path(getattr(model_paths, f.config_attribute)) for f in engine_spec(engine).files]
             for engine in ENGINE_MODELS}
@@ -125,7 +133,7 @@ def inspect_engine(engine_id: str, model_paths, *, verify_hashes: bool = False) 
     return inspect_model(spec, Path(model_paths.model_dir), verify_hashes=verify_hashes, file_paths=paths)
 
 
-def engine_install_statuses(model_paths) -> dict[str, dict]:
+def engine_install_statuses(model_paths, *, folders: Mapping[str, Path] | None = None) -> dict[str, dict]:
     """Compatibility adapter for the existing GUI. installed means legacy usable.
 
     Consumers must use integrity_verified for integrity claims. Runtime state is
@@ -133,7 +141,8 @@ def engine_install_statuses(model_paths) -> dict[str, dict]:
     """
     result = {}
     for engine in ENGINE_MODELS:
-        status = inspect_engine(engine, model_paths)
+        folder = (folders or {}).get(engine)
+        status = inspect_model_folder(engine, folder) if folder else inspect_engine(engine, model_paths)
         result[engine] = {'installed': status.legacy_usable, 'missing': list(status.missing),
                           'state': status.state.value, 'integrity_verified': status.integrity_verified,
                           'problems': list(status.problems)}
