@@ -22,6 +22,21 @@ class ConfirmationTests(unittest.IsolatedAsyncioTestCase):
         copy.assert_called_once_with('测试结果')
         self.assertEqual(result.result, '测试结果')
 
+    async def test_global_confirmation_overrides_a_roles_explicit_typing(self):
+        role = SimpleNamespace(output_mode='typing', display_name='默认')
+        handler = SimpleNamespace(monitor=Mock(), detect_role=lambda text: (role, text),
+                                  app=SimpleNamespace(state=Mock()))
+        with patch.object(llm_handler, 'get_live_client_config', return_value='overlay_preview'), \
+             patch.object(llm_output_overlay, 'handle_overlay_preview_mode', new_callable=AsyncMock,
+                          return_value=('处理后的文字', 3, 0.1)) as preview, \
+             patch('core.client.llm.llm_output_typing.handle_typing_mode', new_callable=AsyncMock,
+                   return_value=('直接写入', 3, 0.1)) as typing, \
+             patch.object(llm_handler, 'broadcast_output_udp'):
+            result = await llm_handler.LLMHandler.process_and_output(handler, '测试结果', paste=True)
+        typing.assert_not_awaited()
+        preview.assert_awaited_once_with(handler, '测试结果', role, None, '测试结果')
+        self.assertEqual(result.result, '处理后的文字')
+
     async def test_dictation_with_failed_preview_neither_types_nor_sends_auto_enter(self):
         handler = SimpleNamespace(state=Mock(), hotword=Mock(), output=SimpleNamespace(output=AsyncMock()),
                                   _show_overlay_preview=Mock(return_value=False), _log_modifier_key_state=Mock())

@@ -242,9 +242,13 @@ class LLMHandler:
         # 1. 角色检测
         role_config, content = self.detect_role(text)
 
+        confirm_before_writing = get_live_client_config(
+            'output_destination', getattr(Config, 'output_destination', 'typing')
+        ) == 'overlay_preview'
+
         # 2. 如果不匹配任何需要处理的角色
         if not role_config:
-            if get_live_client_config('output_destination', getattr(Config, 'output_destination', 'typing')) == 'overlay_preview':
+            if confirm_before_writing:
                 result_text = TextOutput.strip_punc(text)
                 from .llm_output_overlay import retain_preview_failure, show_overlay_preview
                 if not show_overlay_preview(result_text):
@@ -278,7 +282,7 @@ class LLMHandler:
                 'llm_role_output_destination',
                 getattr(Config, 'llm_role_output_destination', 'overlay_preview'),
             )
-        if role_output_mode == 'overlay_preview':
+        if confirm_before_writing or role_output_mode == 'overlay_preview':
             mode_result = await handle_overlay_preview_mode(self, text, role_config, matched_hotwords, content)
         else: # typing
             mode_result = await handle_typing_mode(self, text, paste, matched_hotwords, role_config, content)
