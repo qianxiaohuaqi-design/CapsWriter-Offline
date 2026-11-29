@@ -67,6 +67,8 @@ def is_process_alive(pid: int, keyword: str = '') -> bool:
         p = psutil.Process(pid)
         if not p.is_running() or p.status() == psutil.STATUS_ZOMBIE:
             return False
+        if is_frozen_app() and os.path.normcase(p.exe()) != os.path.normcase(sys.executable):
+            return False
         cmd = ' '.join(p.cmdline()).lower()
         proc_name = p.name().lower()
         if 'python' in proc_name or 'python' in cmd or 'capswriter' in proc_name or 'capswriter' in cmd:
@@ -75,7 +77,7 @@ def is_process_alive(pid: int, keyword: str = '') -> bool:
             return False
         return False
     except Exception:
-        if keyword:
+        if keyword or is_frozen_app():
             return False
         if sys.platform == 'win32':
             try:
@@ -116,7 +118,7 @@ def read_alive_control_pid(pid_file: Path) -> int | None:
             return None
         cmd_parts = [part.lower() for part in proc.cmdline()]
         cmd = ' '.join(cmd_parts)
-        if 'capswriter' not in proc.name().lower() and 'capswriter' not in cmd:
+        if os.path.normcase(proc.exe()) != os.path.normcase(sys.executable):
             return None
         child_modes = ('--server', '--client', '--gui')
         return None if any(mode in cmd_parts for mode in child_modes) else pid
@@ -317,15 +319,26 @@ def _launch(script_name: str, pid_file: Path) -> int | None:
     return process.pid
 
 
+def owned_listener(port: int, component: str) -> int | None:
+    pid = find_listening_pid(port)
+    if is_frozen_app() and pid and not is_process_alive(pid, component_keyword(component)):
+        return None
+    return pid
+
+
 def launch_server() -> tuple[bool, str]:
     if is_port_open('127.0.0.1', 6016):
-        pid = find_listening_pid(6016)
+        pid = owned_listener(6016, 'start_server.py')
+        if is_frozen_app() and not pid:
+            return False, '6016 端口被其他程序占用，请退出其他版本后再启动。'
         return True, f'ASR 服务端已在运行。PID: {pid or "未知"}'
     pid = _launch('start_server.py', SERVER_PID_FILE)
     return (True, f'已拉起 ASR 服务端。PID: {pid}') if pid else (False, '未找到 start_server.py')
 
 
 def launch_client() -> tuple[bool, str]:
+    if is_frozen_app() and is_port_open('127.0.0.1', 6016) and not owned_listener(6016, 'start_server.py'):
+        return False, '6016 端口被其他程序占用，听写客户端未连接。'
     pid = read_alive_pid(CLIENT_PID_FILE, component_keyword('start_client.py'))
     if pid:
         return True, f'听写客户端已在运行。PID: {pid}'
@@ -337,7 +350,8 @@ def launch_missing_components() -> tuple[bool, str]:
     """Start ASR server and dictation client only when they are not already alive."""
     results = []
     ok = True
-    server_alive = is_port_open('127.0.0.1', 6016)
+    server_alive = (owned_listener(6016, 'start_server.py') if is_frozen_app()
+                    else is_port_open('127.0.0.1', 6016))
     client_alive = bool(read_alive_pid(CLIENT_PID_FILE, component_keyword('start_client.py')))
 
     if server_alive:
@@ -347,6 +361,8 @@ def launch_missing_components() -> tuple[bool, str]:
         server_ok, server_msg = launch_server()
         ok = ok and server_ok
         results.append(server_msg)
+        if not server_ok and is_frozen_app():
+            return False, server_msg
 
     if client_alive:
         pid = read_alive_pid(CLIENT_PID_FILE, component_keyword('start_client.py'))
@@ -360,7 +376,7 @@ def launch_missing_components() -> tuple[bool, str]:
 
 
 def restart_server() -> tuple[bool, str]:
-    pid = find_listening_pid(6016) or read_alive_pid(SERVER_PID_FILE, component_keyword('start_server.py'))
+    pid = owned_listener(6016, 'start_server.py') or read_alive_pid(SERVER_PID_FILE, component_keyword('start_server.py'))
     if pid:
         stop_pid(pid)
     return launch_server()
@@ -378,7 +394,7 @@ def stop_gui(include_self: bool = False) -> bool:
     stopped = False
     candidates = [
         read_alive_pid(GUI_PID_FILE, component_keyword('app.py')),
-        find_listening_pid(6017),
+        owned_listener(6017, 'app.py'),
         *find_project_processes(('web_gui\\\\app.py', 'web_gui/app.py'), include_self=include_self),
     ]
     for pid in dict.fromkeys(pid for pid in candidates if pid):
@@ -400,7 +416,7 @@ def stop_all(include_self: bool = False) -> dict[str, bool]:
         *find_project_processes(('start_client.py', '--client'), include_self=include_self),
     ]
     server_pids = [
-        find_listening_pid(6016),
+        owned_listener(6016, 'start_server.py'),
         read_alive_pid(SERVER_PID_FILE, component_keyword('start_server.py')),
         *find_project_processes(('start_server.py', '--server'), include_self=include_self),
     ]
@@ -445,7 +461,7 @@ def _tail_lines(path: Path, max_lines: int = 80, max_bytes: int = 65536) -> list
 
 
 def get_health_status() -> dict:
-    server_pid = find_listening_pid(6016) or read_alive_pid(SERVER_PID_FILE)
+    server_pid = owned_listener(6016, 'start_server.py') or read_alive_pid(SERVER_PID_FILE)
     client_pid = read_alive_pid(CLIENT_PID_FILE)
     server_alive = bool(server_pid and is_process_alive(server_pid) and is_port_open('127.0.0.1', 6016))
     client_alive = bool(client_pid and is_process_alive(client_pid))

@@ -44,6 +44,7 @@ CLIENT_PID_FILE = process_manager.CLIENT_PID_FILE
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == 'win32' else 0
 GUI_PID_FILE = LOG_DIR / "control_center_gui.pid"
 GUI_PROCESS: subprocess.Popen | None = None
+_INSTALL_MUTEX = None
 SHOULD_EXIT = threading.Event()
 CONTROL_CENTER_URL = "http://127.0.0.1:6017"
 
@@ -152,11 +153,14 @@ def _ensure_control_center_visible(delay: float = 0.1) -> None:
         time.sleep(delay)
         for _ in range(60):
             if process_manager.is_port_open('127.0.0.1', 6017):
-                for _ in range(20):
+                if _is_frozen_app() and not process_manager.owned_listener(6017, 'app.py'):
+                    return
+                for _ in range(80 if _is_frozen_app() else 20):
                     if _show_control_center_window() or _has_visible_control_window():
                         return
                     time.sleep(0.25)
-                _open_control_center_browser()
+                if not _is_frozen_app():
+                    _open_control_center_browser()
                 return
             time.sleep(0.25)
 
@@ -230,6 +234,26 @@ def _installed_model_available() -> bool:
         return False
 
 
+def _acquire_installer_mutex() -> bool:
+    global _INSTALL_MUTEX
+    if not _is_frozen_app() or sys.platform != 'win32':
+        return True
+    from ctypes import WinDLL, get_last_error, wintypes
+
+    kernel = WinDLL('kernel32', use_last_error=True)
+    kernel.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.CreateMutexW(None, False, 'CapsWriter.Offline.Legacy.ControlCenter')
+    if not handle:
+        return False
+    if get_last_error() == 183:
+        kernel.CloseHandle(handle)
+        return False
+    _INSTALL_MUTEX = handle
+    return True
+
+
 def main():
     t_bootstrap_start = time.perf_counter()
 
@@ -263,6 +287,13 @@ def main():
         else:
             _ensure_control_center_visible(delay=0.2)
         return
+    if not _acquire_installer_mutex():
+        return
+    if _is_frozen_app() and process_manager.is_port_open('127.0.0.1', 6017):
+        if not process_manager.owned_listener(6017, 'app.py'):
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, '6017 端口被其他程序占用。请完全退出其他版本后重试。', 'CapsWriter', 0x30)
+            return
     CONTROL_PID_FILE.write_text(str(os.getpid()), encoding='utf-8')
 
     print("=" * 60)
@@ -274,27 +305,16 @@ def main():
     print(f"[Launcher] 已启动控制中心进程，耗时: {time.perf_counter() - t_bootstrap_start:.3f}s")
 
     if _installed_model_available():
-        # 1. 后台静默启动 ASR 服务端 (无黑框)，端口已占用则复用已有服务
-        t_srv_start = time.perf_counter()
-        if process_manager.is_port_open('127.0.0.1', 6016):
-            print(f"[1/2] 检测到 ASR 服务端 (6016) 已在运行，直接复用 ({time.perf_counter() - t_srv_start:.3f}s)")
-        else:
-            ok, message = process_manager.launch_server()
-            print(f"[1/2] {message} ({time.perf_counter() - t_srv_start:.3f}s)")
-            # 轻量等待 ASR 服务端网络端口就绪（最多 2.5s），降低客户端启动后的连接拒绝率
+        server_ok, message = process_manager.launch_server()
+        print(f"[1/2] {message}")
+        if server_ok:
+            # Wait briefly for the bound listener, while the desktop opens separately.
             for _ in range(12):
                 if process_manager.is_port_open('127.0.0.1', 6016):
                     break
                 time.sleep(0.2)
-
-        # 2. 后台静默启动客户端按键监听 (无黑框)，优先复用本启动器拉起的存活进程
-        t_cli_start = time.perf_counter()
-        client_pid = process_manager.read_alive_pid(CLIENT_PID_FILE, 'start_client')
-        if client_pid:
-            print(f"[2/2] 检测到客户端热键监听已在运行 (PID: {client_pid})，直接复用 ({time.perf_counter() - t_cli_start:.3f}s)")
-        else:
-            ok, message = process_manager.launch_client()
-            print(f"[2/2] {message} ({time.perf_counter() - t_cli_start:.3f}s)")
+            _, message = process_manager.launch_client()
+            print(f"[2/2] {message}")
 
     else:
         print('模型尚未配置，请在控制中心选择已解压的模型文件夹。')

@@ -12,6 +12,7 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 
 os.environ['CAPSWRITER_LAYOUT'] = 'installed'
+os.environ.setdefault('CAPSWRITER_DATA_DIR', str(Path(os.environ['LOCALAPPDATA']) / 'CapsWriter Offline'))
 from core.paths import get_paths
 
 paths = get_paths()

@@ -166,7 +166,8 @@ def include_source(name: str) -> bool:
     if path.parts[0] in {"core", "web_gui"} and path.suffix in {".py", ".json", ".dict"}:
         return not (set(path.parts) & {"export", "logs", "outputs"}) and path.name not in PRIVATE_NAMES
     return path.parts[0] in {"assets", "docs"} and (
-        path.suffix in {".ico", ".png"} or (path.suffix == ".md" and len(path.parts) == 2))
+        path.suffix in {".ico", ".png"} or (path.suffix == ".md" and len(path.parts) == 2
+                                           and path.name not in {"CHANGELOG.md", "开发指南.md"}))
 
 
 def rewrite_defaults(path: Path, replacements: dict) -> None:

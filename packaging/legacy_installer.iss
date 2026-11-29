@@ -39,7 +39,7 @@ Compression=lzma2
 SolidCompression=yes
 CloseApplications=no
 RestartApplications=no
-AppMutex=CapsWriter.Offline.ControlCenter
+AppMutex=CapsWriter.Offline.Legacy.ControlCenter
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -81,7 +81,7 @@ end;
 function InitializeSetup(): Boolean;
 begin
   Result := True;
-  if CheckForMutexes('CapsWriter.Offline.ControlCenter') then begin
+  if CheckForMutexes('CapsWriter.Offline.Legacy.ControlCenter') then begin
     MsgBox('CapsWriter 仍在后台运行。请先在托盘选择“完全退出”，确认任务已安全停止后，再重新运行安装程序。', mbInformation, MB_OK);
     Result := False;
   end;
@@ -92,7 +92,7 @@ end;
 function InitializeUninstall(): Boolean;
 begin
   Result := True;
-  if CheckForMutexes('CapsWriter.Offline.ControlCenter') then begin
+  if CheckForMutexes('CapsWriter.Offline.Legacy.ControlCenter') then begin
     MsgBox('CapsWriter 仍在运行。请先在托盘完全退出，再卸载。模型、配置和个人数据会保留。', mbInformation, MB_OK);
     Result := False;
   end;

@@ -796,7 +796,7 @@ def recording_root_dir() -> Path:
 
 def recording_audio_files() -> list[Path]:
     files = []
-    for year_dir in BASE_DIR.glob('[12][0-9][0-9][0-9]'):
+    for year_dir in APP_PATHS.user_data_dir.glob('[12][0-9][0-9][0-9]'):
         if not year_dir.is_dir():
             continue
         for path in year_dir.glob('[01][0-9]/assets/*'):
@@ -807,7 +807,7 @@ def recording_audio_files() -> list[Path]:
 
 def diary_files() -> list[Path]:
     files = []
-    for year_dir in BASE_DIR.glob('[12][0-9][0-9][0-9]'):
+    for year_dir in APP_PATHS.user_data_dir.glob('[12][0-9][0-9][0-9]'):
         if not year_dir.is_dir():
             continue
         for path in year_dir.glob('[01][0-9]/*.md'):
