@@ -544,11 +544,6 @@ class ConfigManager:
             'llm_enabled': ConfigManager.get_llm_enabled(),
             'llm_config': ConfigManager.get_llm_default_config(),
             'llm_profiles': ConfigManager.load_llm_profiles(include_keys=False),
-            'llm_role_output_destination': ConfigManager.get_client_var('llm_role_output_destination', 'overlay_preview'),
-            'llm_role_preview_close_mode': ConfigManager.get_client_var('llm_role_preview_close_mode', 'auto'),
-            'llm_role_preview_base_seconds': ConfigManager.get_client_var('llm_role_preview_base_seconds', 2),
-            'llm_role_preview_seconds_per_20_chars': ConfigManager.get_client_var('llm_role_preview_seconds_per_20_chars', 1),
-            'llm_role_preview_max_seconds': ConfigManager.get_client_var('llm_role_preview_max_seconds', 10),
 
             # 热词与正则
             'hot_enabled': ConfigManager.get_client_var('hot', True),
@@ -633,15 +628,6 @@ class ConfigManager:
         if 'output_destination' in configs:
             ConfigManager.set_client_var('output_destination', configs['output_destination'])
         for key in ('preview_close_mode', 'preview_base_seconds', 'preview_seconds_per_20_chars', 'preview_max_seconds'):
-            if key in configs:
-                ConfigManager.set_client_var(key, configs[key])
-        for key in (
-            'llm_role_output_destination',
-            'llm_role_preview_close_mode',
-            'llm_role_preview_base_seconds',
-            'llm_role_preview_seconds_per_20_chars',
-            'llm_role_preview_max_seconds',
-        ):
             if key in configs:
                 ConfigManager.set_client_var(key, configs[key])
         if 'save_audio' in configs:
@@ -830,14 +816,13 @@ class ConfigManager:
     @staticmethod
     def get_llm_default_config():
         if not LLM_DEFAULT_PATH.exists():
-            return {'provider': 'deepseek', 'api_url': '', 'api_key': '', 'model': 'deepseek-chat', 'output_mode': 'typing', 'role_prompt': ''}
+            return {'provider': 'deepseek', 'api_url': '', 'api_key': '', 'model': 'deepseek-chat', 'role_prompt': ''}
         content = LLM_DEFAULT_PATH.read_text(encoding='utf-8')
         profile_id = ConfigManager._get_python_var(LLM_DEFAULT_PATH, 'profile_id', '')
         provider = re.search(r"^provider\s*=\s*'([^']*)'", content, re.MULTILINE)
         api_url = re.search(r"^api_url\s*=\s*'([^']*)'", content, re.MULTILINE)
         api_key = re.search(r"^api_key\s*=\s*'([^']*)'", content, re.MULTILINE)
         model = re.search(r"^model\s*=\s*'([^']*)'", content, re.MULTILINE)
-        output_mode = re.search(r"^output_mode\s*=\s*'([^']*)'", content, re.MULTILINE)
         provider_value = provider.group(1) if provider else 'deepseek'
         source_key = api_key.group(1) if api_key else ''
         return {
@@ -846,11 +831,10 @@ class ConfigManager:
             'api_url': api_url.group(1) if api_url else '',
             'api_key': get_llm_api_key(provider_value, source_key),
             'model': model.group(1) if model else 'deepseek-chat',
-            'output_mode': output_mode.group(1) if output_mode else 'typing',
         }
 
     @staticmethod
-    def set_llm_default_config(provider=None, api_url=None, api_key=None, model=None, output_mode=None, profile_id=None):
+    def set_llm_default_config(provider=None, api_url=None, api_key=None, model=None, profile_id=None):
         if not LLM_DEFAULT_PATH.exists():
             return False
         content = LLM_DEFAULT_PATH.read_text(encoding='utf-8')
@@ -864,8 +848,6 @@ class ConfigManager:
             content = re.sub(r"(^api_key\s*=\s*')([^']*)(')", "\\1\\3", content, flags=re.MULTILINE)
         if model is not None:
             content = re.sub(r"(^model\s*=\s*')([^']*)(')", f"\\1{model}\\3", content, flags=re.MULTILINE)
-        if output_mode is not None:
-            content = re.sub(r"(^output_mode\s*=\s*')([^']*)(')", f"\\1{output_mode}\\3", content, flags=re.MULTILINE)
         ConfigManager.write_text_with_backup(LLM_DEFAULT_PATH, content)
         if profile_id is not None:
             ConfigManager._set_python_var(LLM_DEFAULT_PATH, 'profile_id', profile_id)
@@ -911,11 +893,6 @@ class ConfigManager:
                 'temperature': ConfigManager._get_python_var(path, 'temperature', 0.7),
                 'top_p': ConfigManager._get_python_var(path, 'top_p', 0.9),
                 'max_tokens': ConfigManager._get_python_var(path, 'max_tokens', 4096),
-                'output_mode': ConfigManager._get_python_var(path, 'output_mode', 'inherit'),
-                'preview_close_mode': ConfigManager._get_python_var(path, 'preview_close_mode', ''),
-                'preview_base_seconds': ConfigManager._get_python_var(path, 'preview_base_seconds', 0),
-                'preview_seconds_per_20_chars': ConfigManager._get_python_var(path, 'preview_seconds_per_20_chars', 0),
-                'preview_max_seconds': ConfigManager._get_python_var(path, 'preview_max_seconds', 0),
                 'system_prompt': ConfigManager._get_python_var(path, 'system_prompt', ''),
             })
         return roles
@@ -933,8 +910,7 @@ class ConfigManager:
                 'name', 'enabled', 'profile_id', 'provider', 'api_url', 'model',
                 'enable_hotwords', 'enable_history', 'enable_read_selection', 'enable_thinking',
                 'max_context_length', 'selection_max_length', 'temperature', 'top_p',
-                'max_tokens', 'output_mode', 'preview_close_mode', 'preview_base_seconds',
-                'preview_seconds_per_20_chars', 'preview_max_seconds', 'system_prompt',
+                'max_tokens', 'system_prompt',
             }:
                 ConfigManager._set_python_var(role_path, key, value)
 
@@ -971,20 +947,6 @@ enable_thinking = False
 enable_history = True
 enable_read_selection = False
 selection_max_length = 1000
-
-output_mode = 'inherit'
-preview_close_mode = ''
-preview_base_seconds = 0
-preview_seconds_per_20_chars = 0
-preview_max_seconds = 0
-toast_initial_width = 0.5
-toast_initial_height = 0
-toast_font_family = '楷体'
-toast_font_size = 23
-toast_font_color = 'white'
-toast_bg_color = '#075077'
-toast_duration = 3000
-toast_editable = True
 
 temperature = 0.7
 top_p = 0.9

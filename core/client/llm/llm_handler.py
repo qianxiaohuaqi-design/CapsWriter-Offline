@@ -273,18 +273,9 @@ class LLMHandler:
                 fallback_reason=None
             )
 
-        # 4. 根据输出模式分发处理
-        role_output_mode = getattr(role_config, 'output_mode', 'inherit') or 'inherit'
-        if role_output_mode == 'toast':
-            role_output_mode = 'overlay_preview'
-        if role_output_mode == 'inherit':
-            role_output_mode = get_live_client_config(
-                'llm_role_output_destination',
-                getattr(Config, 'llm_role_output_destination', 'overlay_preview'),
-            )
-        if confirm_before_writing or role_output_mode == 'overlay_preview':
+        if confirm_before_writing:
             mode_result = await handle_overlay_preview_mode(self, text, role_config, matched_hotwords, content)
-        else: # typing
+        else:
             mode_result = await handle_typing_mode(self, text, paste, matched_hotwords, role_config, content)
 
         if len(mode_result) == 5:

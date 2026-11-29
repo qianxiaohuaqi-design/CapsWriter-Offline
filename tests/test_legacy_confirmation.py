@@ -37,6 +37,26 @@ class ConfirmationTests(unittest.IsolatedAsyncioTestCase):
         preview.assert_awaited_once_with(handler, '测试结果', role, None, '测试结果')
         self.assertEqual(result.result, '处理后的文字')
 
+    async def test_direct_output_ignores_legacy_role_and_section_preview_modes(self):
+        for previous_mode in ('overlay_preview', 'toast', 'inherit'):
+            with self.subTest(previous_mode=previous_mode):
+                role = SimpleNamespace(output_mode=previous_mode, display_name='测试角色')
+                handler = SimpleNamespace(monitor=Mock(), detect_role=lambda text: (role, text),
+                                          app=SimpleNamespace(state=Mock()))
+                preferences = {'output_destination': 'typing', 'llm_role_output_destination': 'overlay_preview'}
+                with patch.object(llm_handler, 'get_live_client_config',
+                                  side_effect=lambda key, default: preferences.get(key, default)) as read, \
+                     patch.object(llm_output_overlay, 'handle_overlay_preview_mode', new_callable=AsyncMock,
+                                  return_value=('旧浮层结果', 3, 0.1)) as preview, \
+                     patch('core.client.llm.llm_output_typing.handle_typing_mode', new_callable=AsyncMock,
+                           return_value=('润色结果', 3, 0.1)) as typing, \
+                     patch.object(llm_handler, 'broadcast_output_udp'):
+                    result = await llm_handler.LLMHandler.process_and_output(handler, '测试结果', paste=True)
+                preview.assert_not_awaited()
+                typing.assert_awaited_once_with(handler, '测试结果', True, None, role, '测试结果')
+                self.assertEqual(result.result, '润色结果')
+                self.assertEqual(read.call_count, 1)
+
     async def test_dictation_with_failed_preview_neither_types_nor_sends_auto_enter(self):
         handler = SimpleNamespace(state=Mock(), hotword=Mock(), output=SimpleNamespace(output=AsyncMock()),
                                   _show_overlay_preview=Mock(return_value=False), _log_modifier_key_state=Mock())

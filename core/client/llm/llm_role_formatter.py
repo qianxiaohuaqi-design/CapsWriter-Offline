@@ -48,15 +48,6 @@ class RoleFormatter:
         enabled = role_config.enabled
         text.append("启用 " if enabled else "启用 ", style="green" if enabled else "dim")
 
-        # 输出方式
-        output_mode = role_config.output_mode
-        if output_mode == 'typing':
-            text.append("打字 ", style="green")
-        elif output_mode == 'toast':
-            text.append("弹窗 ", style="blue")
-        else:
-            text.append("打字 ", style="dim")
-
         # 思考
         thinking = role_config.enable_thinking
         text.append("思考 " if thinking else "思考 ", style="green" if thinking else "dim")
