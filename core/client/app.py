@@ -11,6 +11,7 @@ import sys
 import asyncio
 import time
 from pathlib import Path
+from core.paths import get_paths
 
 from .state import ClientState
 from . import logger
@@ -47,7 +48,7 @@ class CapsWriterClient:
     def __init__(self):
         t_init_start = time.perf_counter()
         # 确保正确的工作目录
-        self.base_dir = Path(__file__).parents[2]
+        self.base_dir = get_paths(legacy_root=Path(__file__).parents[2]).user_data_dir
         os.chdir(self.base_dir)
             
         # 初始化事件循环

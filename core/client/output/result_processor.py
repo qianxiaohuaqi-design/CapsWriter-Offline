@@ -11,6 +11,7 @@ import asyncio
 import time
 import ast
 from pathlib import Path
+from core.paths import get_paths
 from typing import TYPE_CHECKING, Optional
 
 from config_client import ClientConfig as Config
@@ -31,7 +32,7 @@ from core.client.output.input_history import append_input_history
 import os
 import threading
 
-CONFIG_CLIENT_PATH = Path(__file__).resolve().parents[3] / 'config_client.py'
+CONFIG_CLIENT_PATH = get_paths(legacy_root=Path(__file__).resolve().parents[3]).user_data_dir / 'config_client.py'
 _CONFIG_AST_CACHE: dict[str, tuple[int, ast.AST]] = {}
 _CONFIG_AST_LOCK = threading.Lock()
 

@@ -10,6 +10,7 @@ CapsWriter Offline 服务端主程序门面类 (Facade)
 import os
 import asyncio
 from pathlib import Path
+from core.paths import get_paths
 from config_server import ServerConfig as Config, __version__
 from .state import ServerState, console
 from core.tools.signal_handler import register_signal
@@ -26,7 +27,7 @@ class CapsWriterServer:
     """
     def __init__(self):
         # 确保正确的工作目录
-        self.base_dir = Path(__file__).parents[2]
+        self.base_dir = get_paths(legacy_root=Path(__file__).parents[2]).user_data_dir
         os.chdir(self.base_dir)
 
         # 初始化事件循环

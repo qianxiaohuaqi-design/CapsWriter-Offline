@@ -218,6 +218,18 @@ def _request_exit() -> None:
         SHOULD_EXIT.set()
 
 
+def _installed_model_available() -> bool:
+    if get_paths(legacy_root=BASE_DIR).layout.value != 'installed':
+        return True
+    from config_server import ModelPaths, ServerConfig
+    from core.models.status import inspect_engine
+
+    try:
+        return inspect_engine(ServerConfig.model_type, ModelPaths).legacy_usable
+    except KeyError:
+        return False
+
+
 def main():
     t_bootstrap_start = time.perf_counter()
 
@@ -261,27 +273,31 @@ def main():
     _launch_gui()
     print(f"[Launcher] 已启动控制中心进程，耗时: {time.perf_counter() - t_bootstrap_start:.3f}s")
 
-    # 1. 后台静默启动 ASR 服务端 (无黑框)，端口已占用则复用已有服务
-    t_srv_start = time.perf_counter()
-    if process_manager.is_port_open('127.0.0.1', 6016):
-        print(f"[1/2] 检测到 ASR 服务端 (6016) 已在运行，直接复用 ({time.perf_counter() - t_srv_start:.3f}s)")
-    else:
-        ok, message = process_manager.launch_server()
-        print(f"[1/2] {message} ({time.perf_counter() - t_srv_start:.3f}s)")
-        # 轻量等待 ASR 服务端网络端口就绪（最多 2.5s），降低客户端启动后的连接拒绝率
-        for _ in range(12):
-            if process_manager.is_port_open('127.0.0.1', 6016):
-                break
-            time.sleep(0.2)
+    if _installed_model_available():
+        # 1. 后台静默启动 ASR 服务端 (无黑框)，端口已占用则复用已有服务
+        t_srv_start = time.perf_counter()
+        if process_manager.is_port_open('127.0.0.1', 6016):
+            print(f"[1/2] 检测到 ASR 服务端 (6016) 已在运行，直接复用 ({time.perf_counter() - t_srv_start:.3f}s)")
+        else:
+            ok, message = process_manager.launch_server()
+            print(f"[1/2] {message} ({time.perf_counter() - t_srv_start:.3f}s)")
+            # 轻量等待 ASR 服务端网络端口就绪（最多 2.5s），降低客户端启动后的连接拒绝率
+            for _ in range(12):
+                if process_manager.is_port_open('127.0.0.1', 6016):
+                    break
+                time.sleep(0.2)
 
-    # 2. 后台静默启动客户端按键监听 (无黑框)，优先复用本启动器拉起的存活进程
-    t_cli_start = time.perf_counter()
-    client_pid = process_manager.read_alive_pid(CLIENT_PID_FILE, 'start_client')
-    if client_pid:
-        print(f"[2/2] 检测到客户端热键监听已在运行 (PID: {client_pid})，直接复用 ({time.perf_counter() - t_cli_start:.3f}s)")
+        # 2. 后台静默启动客户端按键监听 (无黑框)，优先复用本启动器拉起的存活进程
+        t_cli_start = time.perf_counter()
+        client_pid = process_manager.read_alive_pid(CLIENT_PID_FILE, 'start_client')
+        if client_pid:
+            print(f"[2/2] 检测到客户端热键监听已在运行 (PID: {client_pid})，直接复用 ({time.perf_counter() - t_cli_start:.3f}s)")
+        else:
+            ok, message = process_manager.launch_client()
+            print(f"[2/2] {message} ({time.perf_counter() - t_cli_start:.3f}s)")
+
     else:
-        ok, message = process_manager.launch_client()
-        print(f"[2/2] {message} ({time.perf_counter() - t_cli_start:.3f}s)")
+        print('模型尚未配置，请在控制中心选择已解压的模型文件夹。')
 
     print(f"[Launcher] 启动器就绪引导完成，耗时: {time.perf_counter() - t_bootstrap_start:.3f}s")
 
