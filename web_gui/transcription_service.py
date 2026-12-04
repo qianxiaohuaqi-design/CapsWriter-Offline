@@ -130,6 +130,7 @@ async def transcribe_file(file: Path, progress: Optional[ProgressCallback] = Non
 
     from core.client.transcribe.file_transcriber import FileTranscriber
     from core.client.transcribe.media_tool import MediaTool
+    from core.client.transcribe.result_handler import ResultHandler
 
     file = Path(file).expanduser().resolve()
     app = ControlCenterTranscriptionApp()
