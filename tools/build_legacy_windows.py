@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "2.6.0"
+VERSION = "2.6.1"
 GGUF_ROOTS = tuple(f"core/server/engines/{name}/inference/bin/" for name in (
     "fun_asr_gguf", "qwen_asr_gguf", "force_aligner_gguf"))
 HEX64 = re.compile(r"[0-9a-f]{64}")
