@@ -287,19 +287,24 @@ class ConfigManager:
         return (True, models) if models else (False, '没有从接口返回可用模型')
 
     @staticmethod
-    def apply_llm_profile_to_default(profile_id: str, model: str | None = None) -> bool:
-        profile = ConfigManager.get_llm_profile(profile_id, include_key=True)
-        if not profile:
+    def apply_llm_profile_to_default(profile_id: str, model: str | None = None,
+                                     *, enabled: bool | None = None) -> bool:
+        profile = ConfigManager.get_llm_profile(profile_id) if profile_id else None
+        if not profile or not LLM_DEFAULT_PATH.exists():
             return False
         selected_model = model or profile.get('default_model') or (profile.get('models') or [''])[0]
-        ConfigManager.set_llm_default_config(
-            provider=profile.get('provider'),
-            api_url=profile.get('api_url'),
-            api_key=profile.get('api_key', ''),
-            model=selected_model,
-        )
-        ConfigManager._set_python_var(LLM_DEFAULT_PATH, 'profile_id', profile_id)
-        return True
+        if not selected_model.strip():
+            return False
+        # RoleLoader resolves the key from profile_id. Copying it to the provider
+        # would overwrite credentials shared by other roles.
+        updates = dict(provider=profile['provider'], api_url=profile.get('api_url') or '',
+                       model=selected_model, profile_id=profile_id)
+        if enabled is not None:
+            updates['enabled'] = enabled
+        content = LLM_DEFAULT_PATH.read_text(encoding='utf-8')
+        for name, value in updates.items():
+            content = ConfigManager._replace_class_assignment(content, None, name, value)
+        return ConfigManager.write_text_with_backup(LLM_DEFAULT_PATH, content)
 
     @staticmethod
     def _get_python_var(path: Path, var_name: str, default):
@@ -397,10 +402,11 @@ class ConfigManager:
         return ConfigManager.write_text_with_backup(path, updated)
 
     @staticmethod
-    def _replace_class_assignment(content: str, class_name: str, var_name: str, value,
+    def _replace_class_assignment(content: str, class_name: str | None, var_name: str, value,
                                   *, create: bool = True) -> str | None:
+        """A missing class name selects top-level assignments in a role script."""
         tree = ast.parse(content)
-        class_node = next(
+        class_node = tree if class_name is None else next(
             (node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name),
             None,
         )
@@ -425,6 +431,8 @@ class ConfigManager:
         if assignment is None:
             if not create:
                 return None
+            if class_name is None:
+                return f'{content}\n{var_name} = {value_text}\n'
             insert_at = sum(len(line) for line in lines[:class_node.end_lineno - 1])
             content = f'{content[:insert_at]}    {var_name} = {value_text}\n{content[insert_at:]}'
         else:
@@ -852,14 +860,14 @@ class ConfigManager:
         return match.group(1) == 'True' if match else False
 
     @staticmethod
-    def set_llm_enabled(enabled: bool):
+    def set_llm_enabled(enabled: bool, *, profile_id: str | None = None, model: str | None = None):
+        if enabled and profile_id is not None:
+            return ConfigManager.apply_llm_profile_to_default(profile_id, model, enabled=True)
         if not LLM_DEFAULT_PATH.exists():
             return False
         content = LLM_DEFAULT_PATH.read_text(encoding='utf-8')
-        val_str = 'True' if enabled else 'False'
-        new_content = re.sub(r"(^enabled\s*=\s*)(True|False)", f"\\1{val_str}", content, flags=re.MULTILINE)
-        ConfigManager.write_text_with_backup(LLM_DEFAULT_PATH, new_content)
-        return True
+        updated = ConfigManager._replace_class_assignment(content, None, 'enabled', bool(enabled))
+        return ConfigManager.write_text_with_backup(LLM_DEFAULT_PATH, updated)
 
     @staticmethod
     def get_llm_default_config():

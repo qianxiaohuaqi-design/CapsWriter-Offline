@@ -410,8 +410,15 @@ def render_ai_panel() -> None:
         profiles = profiles_data.get('profiles', [])
         active = _active_profile(profiles_data)
         profile_options = _profile_options(profiles)
-        llm_cfg = ConfigManager.get_llm_default_config()
-        selected_default = ConfigManager.get_llm_profile(llm_cfg.get('profile_id')) or active
+        try:
+            llm_cfg = ConfigManager.get_llm_default_config()
+            enabled = ConfigManager.get_llm_enabled()
+        except (OSError, ValueError):
+            ui.label('无法读取本机润色配置，请检查文件后重试。')
+            ui.button('重新读取', on_click=main_content.refresh)
+            return
+        bound_id = llm_cfg.get('profile_id')
+        selected_default = ConfigManager.get_llm_profile(bound_id) if bound_id else None
         roles = ConfigManager.list_llm_roles()
         query = search_state['text'].strip().lower()
         filtered_roles = [
@@ -435,17 +442,27 @@ def render_ai_panel() -> None:
                     with ui.column().classes('gap-1'):
                         ui.label('默认 AI 润色').classes('text-lg font-bold text-slate-900')
                         ui.label('开启后，未命中角色触发词的普通听写会使用这里的 API 和模型进行润色。').classes('text-sm text-slate-500')
-                    llm_switch = ui.switch(value=ConfigManager.get_llm_enabled()).props('color=amber-8')
+                    llm_switch = ui.switch(value=enabled).props('color=amber-8')
 
                     def handle_enabled_change(e) -> None:
-                        if e.value and not has_profiles():
-                            ConfigManager.set_llm_enabled(False)
-                            llm_switch.value = False
-                            llm_switch.update()
-                            ui.notify('还没有 API 配置，无法开启 AI 润色。请点击右上角“管理 API 配置”添加。', type='warning')
+                        if e.value and not profiles:
+                            ui.notify('请先添加 API 配置，再开启 AI 润色。', type='warning')
+                            main_content.refresh()
                             return
-                        ConfigManager.set_llm_enabled(bool(e.value))
+                        try:
+                            if e.value:
+                                saved = ConfigManager.set_llm_enabled(
+                                    True, profile_id=profile_select.value or '', model=model_select.value)
+                            else:
+                                saved = ConfigManager.set_llm_enabled(False)
+                        except (OSError, SyntaxError, ValueError):
+                            saved = False
+                        if not saved:
+                            ui.notify('润色开关未保存，请检查 API 配置、模型和本机配置文件。', type='negative')
+                            main_content.refresh()
+                            return
                         ui.notify('AI 润色开关已保存，下一次听写生效。', type='positive')
+                        main_content.refresh()
 
                     llm_switch.on_value_change(handle_enabled_change)
 
@@ -453,7 +470,7 @@ def render_ai_panel() -> None:
                     cur_profile = selected_default or active
                     profile_models = _dedupe_models((cur_profile or {}).get('models'))
                     cfg_model = llm_cfg.get('model')
-                    if cfg_model and cfg_model in profile_models:
+                    if selected_default and cfg_model and cfg_model in profile_models:
                         initial_model = cfg_model
                     else:
                         initial_model = (cur_profile or {}).get('default_model') or (profile_models[0] if profile_models else None)
@@ -467,26 +484,47 @@ def render_ai_panel() -> None:
                             new_value_mode='add-unique',
                         ).classes('w-full')
 
-                    def save_default_binding() -> None:
+                    def save_default_binding() -> bool:
                         if not profile_select.value:
-                            return
-                        if model_select.value:
-                            _update_profile_models(profile_select.value, model_select.value)
-                        if not ConfigManager.apply_llm_profile_to_default(profile_select.value, model_select.value):
-                            ui.notify('API 配置不存在，请重新选择。', type='negative')
+                            return False
+                        try:
+                            if model_select.value:
+                                _update_profile_models(profile_select.value, model_select.value)
+                            if ConfigManager.apply_llm_profile_to_default(
+                                    profile_select.value, model_select.value, enabled=llm_switch.value):
+                                return True
+                        except (OSError, SyntaxError, ValueError):
+                            pass
+                        ui.notify('绑定未保存，请检查 API 配置、模型和本机配置文件。', type='negative')
+                        main_content.refresh()
+                        return False
 
                     def update_default_models(e) -> None:
                         profile = ConfigManager.get_llm_profile(e.value)
                         models = _dedupe_models((profile or {}).get('models'))
                         default_m = (profile or {}).get('default_model') or (models[0] if models else None)
                         _refresh_select_options(model_select, models, default_m)
-                        save_default_binding()
+                        if not requires_confirmation:
+                            save_default_binding()
 
+                    requires_confirmation = enabled and not selected_default
                     profile_select.on_value_change(update_default_models)
-                    model_select.on_value_change(lambda _: save_default_binding())
+                    if not requires_confirmation:
+                        model_select.on_value_change(lambda _: save_default_binding())
+                    else:
+                        ui.label('原配置已失效，润色暂不可用。' if bound_id else
+                                 '当前仍在使用原来的润色设置。确认后可切换到上方配置。')
+
+                        def bind_current() -> None:
+                            if save_default_binding():
+                                ui.notify('已绑定所选配置。', type='positive')
+                                main_content.refresh()
+
+                        ui.button('绑定所选配置', on_click=bind_current)
                 else:
                     with ui.card().classes('w-full p-5 rounded-lg bg-amber-50 border border-amber-200 shadow-none'):
-                        ui.label('当前没有 API 配置。默认 AI 润色暂不可用，但离线语音转文字不受影响。').classes('text-sm text-amber-800')
+                        ui.label('当前沿用原来的润色设置，可关闭开关停用。' if enabled and not bound_id else
+                                 '当前没有 API 配置。默认 AI 润色暂不可用，但离线语音转文字不受影响。').classes('text-sm text-amber-800')
 
             with ui.card().classes('w-full p-6 rounded-xl bg-slate-50 border border-slate-200 shadow-none gap-5'):
                 with ui.row().classes('items-center justify-between w-full gap-4 flex-wrap'):
