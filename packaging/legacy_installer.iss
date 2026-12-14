@@ -54,6 +54,10 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "{#BuildSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "portable.flag,data\*,models\*,logs\*,web_gui\private_config.json"
+; Inno also excludes nested data folders. Restore only the reviewed tokenizer files.
+Source: "{#BuildSource}\_internal\nagisa\data\nagisa_v001.dict"; DestDir: "{app}\_internal\nagisa\data"; Flags: ignoreversion
+Source: "{#BuildSource}\_internal\nagisa\data\nagisa_v001.hp"; DestDir: "{app}\_internal\nagisa\data"; Flags: ignoreversion
+Source: "{#BuildSource}\_internal\nagisa\data\nagisa_v001.model"; DestDir: "{app}\_internal\nagisa\data"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\CapsWriter"; Filename: "{app}\CapsWriter.exe"; WorkingDir: "{app}"
